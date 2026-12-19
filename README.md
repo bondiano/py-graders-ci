@@ -1,9 +1,10 @@
 # py-graders-ci
 
 The reusable GitHub Actions workflow that grades BatSchool Python course
-G-projects and, from `@v4`, the TypeScript (Effect) course final boss. It holds
-no tests: it runs the public grader image `ghcr.io/bondiano/py-grader-<craft>:<stage>`
-(or `ts-grader-<craft>:<stage>` with `lang: typescript`) against your checkout next to the
+G-projects, from `@v4` the TypeScript (Effect) course final boss and from `@v5`
+the gamedev (Bevy) course final boss. It holds no tests: it runs the public grader
+image `ghcr.io/bondiano/py-grader-<craft>:<stage>` (`ts-grader-<craft>:<stage>` with
+`lang: typescript`, `bevy-grader-<craft>:<stage>` with `lang: rust-bevy`) against your checkout next to the
 services the stage needs, and reports the result to the school with a GitHub
 Actions OIDC token. The school accepts reports only from this workflow at a
 published tag and only from a repository you linked in your school settings.
@@ -43,7 +44,7 @@ jobs:
 |---|---|---|
 | `craft` | required | craft id, e.g. `ormka` |
 | `stage` | required | stage number |
-| `lang` | `python` | grader family: `python` runs `py-grader-*`, `typescript` runs `ts-grader-*`; needs `@v4` |
+| `lang` | `python` | grader family: `python` runs `py-grader-*`, `typescript` runs `ts-grader-*` (needs `@v4`), `rust-bevy` runs `bevy-grader-*` (needs `@v5`) |
 | `services` | `none` | service containers: `postgres` (`localhost:5432`, user and password `postgres`), `redis` (`localhost:6379`), `rabbitmq` (`localhost:5672`, user and password `grader`), `kafka` (single KRaft node, `localhost:9092`); the grader gets `DATABASE_URL`, `REDIS_URL`, `RABBIT_URL` and `KAFKA_BOOTSTRAP`; `rabbitmq` and `kafka` need `@v3` |
 | `container` | `false` | build the repository `Dockerfile` (`--build-arg GIT_SHA=<commit>`), run `manage.py release`, start the image on `localhost:8000` next to the services, record its facts (user, size, health, clean stop, logs) into a read-only `/facts` for the grader, and leave a fresh copy running for live probes; needs `services` and `@v2` |
 | `platform-url` | `https://school.bondiano.com/api/code/ci-report` | report endpoint |
@@ -53,14 +54,17 @@ jobs:
 
 `@v1` runs the grader only. `@v2` adds the `container` input; without it a
 `@v2` run behaves like `@v1`. `@v3` adds the `rabbitmq` and `kafka` services.
-`@v4` adds the `lang` input; with the default `python` a `@v4` run behaves like `@v3`. Tags are never moved: the school trusts the tag
+`@v4` adds the `lang` input; with the default `python` a `@v4` run behaves like `@v3`.
+`@v5` adds `lang: rust-bevy`; any other `lang` runs exactly as on `@v4`. Tags are never moved: the school trusts the tag
 named in the OIDC `job_workflow_ref`, so a new behaviour gets a new tag.
 
 ## What runs
 
 The workflow copies your checkout to a temporary directory, runs the grader
 with it mounted at `/work` (no network unless services are requested,
-read-only root, 2 CPU, 2 GiB), parses the one-line-per-test JSONL report and
+read-only root, 2 CPU, 2 GiB, 512 processes; `rust-bevy` gets all 4 CPUs,
+4 GiB and a 40-minute job, because it compiles and links release builds of a
+Bevy game), parses the one-line-per-test JSONL report and
 posts `{task, sha, tests}` with the OIDC token. The task slug comes from the
 grader image label, not from the inputs. Third-party actions are pinned by
 commit SHA.

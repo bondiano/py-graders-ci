@@ -15,7 +15,7 @@ on:
         required: true
         type: string
       lang:
-        description: 'Grader family: python (py-grader-*) or typescript (ts-grader-*)'
+        description: 'Grader family: python (py-grader-*), typescript (ts-grader-*) or rust-bevy (bevy-grader-*)'
         required: false
         type: string
         default: python
@@ -47,7 +47,9 @@ permissions:
 jobs:
   grade:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # The Bevy grader caps its phases at 5 + 10 + 10 minutes; with the 1.8 GB pull
+    # that has to fit, so a slow grade still reports instead of being cancelled.
+    timeout-minutes: ${{ inputs.lang == 'rust-bevy' && 40 || 25 }}
     # An empty image skips the service, so one job covers every profile.
     services:
       postgres:
@@ -96,6 +98,7 @@ jobs:
           case "$LANG_INPUT" in
             python) family=py-grader ;;
             typescript) family=ts-grader ;;
+            rust-bevy) family=bevy-grader ;;
             *) echo "bad lang: $LANG_INPUT"; exit 1 ;;
           esac
           echo "IMAGE=ghcr.io/bondiano/$family-$CRAFT:$STAGE" >> "$GITHUB_ENV"
@@ -201,9 +204,14 @@ jobs:
             set -- "$@" -v "$RUNNER_TEMP/facts:/facts:ro" -e SHPIL_FACTS=/facts \
               -e APP_URL=http://127.0.0.1:8000 -e EXPECTED_SHA="$SHA" -e METRICS_TOKEN="$METRICS_TOKEN"
           fi
+          limits="--cpus 2 --memory 2g --pids-limit 512"
+          # A Bevy grade compiles and links two release builds: all 4 CPUs of the runner
+          # halve it; 4 GiB leaves room over ~0.9 GiB of rustc and linkers plus page cache.
+          [ "$LANG_INPUT" != rust-bevy ] || limits="--cpus 4 --memory 4g --pids-limit 512"
           set +e
+          # shellcheck disable=SC2086 # $limits is a list of flags
           docker run --rm --network "$network" --read-only --tmpfs /tmp \
-            --cpus 2 --memory 2g --pids-limit 512 "$@" \
+            $limits "$@" \
             -v "$work:/work" "$IMAGE" > "$RUNNER_TEMP/grader.jsonl"
           echo "grader exit code: $?"
           set -e
